@@ -40,10 +40,10 @@ var errInvalid = errors.New("invalid arguments")
 func execute(ctx context.Context, a []string, db q.Queue) (any, error) {
 	flags := flag.NewFlagSet("queueguard", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	name := flags.String("queue", db.Name, "")
+	name := flags.String("queue", "default", "")
 	before := flags.Int64("before", 0, "")
 	limit := flags.Int("limit", 100, "")
-	if flags.Parse(a) != nil || *before < 0 || *limit < 1 || *limit > 500 {
+	if flags.Parse(a) != nil || *name == "" || *before < 0 || *limit < 1 || *limit > 500 {
 		return nil, errInvalid
 	}
 	a = flags.Args()
@@ -61,6 +61,9 @@ func execute(ctx context.Context, a []string, db q.Queue) (any, error) {
 	case 1:
 		switch a[0] {
 		case "migrate":
+			if flags.NFlag() > 0 {
+				return nil, errInvalid
+			}
 			return "schema ready", db.Migrate(ctx)
 		case "stats":
 			return db.Stats(ctx)

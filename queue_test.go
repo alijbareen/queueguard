@@ -183,7 +183,7 @@ func TestCrashReplay(t *testing.T) {
 	check(t, q.finish(ctx, c, j, "done", ""))
 	w := httptest.NewRecorder()
 	q.Metrics(w, httptest.NewRequest("GET", "/", nil))
-	if !strings.Contains(w.Body.String(), `{state="done"} 1`) {
+	if !strings.Contains(w.Body.String(), `{queue="default",state="done"} 1`) {
 		t.Fatal(w.Body)
 	}
 }

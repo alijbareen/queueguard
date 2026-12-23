@@ -1,6 +1,10 @@
 package queueguard
 
-import "testing"
+import (
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
 
 func TestDiagnostics(t *testing.T) {
 	q := database(t)
@@ -50,5 +54,15 @@ func TestDiagnostics(t *testing.T) {
 	}
 	if _, err = q.History(ctx, id, 0, 501); err == nil {
 		t.Fatal("unbounded history request")
+	}
+}
+
+func TestMetricEscaping(t *testing.T) {
+	q := database(t)
+	q.Name = "mail\n\"\\"
+	w := httptest.NewRecorder()
+	q.Metrics(w, httptest.NewRequest("GET", "/", nil))
+	if !strings.Contains(w.Body.String(), `queue="mail\n\"\\"`) {
+		t.Fatal(w.Body.String())
 	}
 }

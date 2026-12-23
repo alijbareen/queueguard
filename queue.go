@@ -7,8 +7,9 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
-	_ "github.com/lib/pq"
 	"time"
+
+	_ "github.com/lib/pq"
 )
 
 //go:embed migrations/001.sql

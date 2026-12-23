@@ -255,8 +255,10 @@ func (q Queue) Metrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+	_, _ = fmt.Fprintln(w, "# HELP queueguard_jobs Current jobs by queue and state.")
 	_, _ = fmt.Fprintln(w, "# TYPE queueguard_jobs gauge")
+	label := strings.NewReplacer("\\", "\\\\", "\n", "\\n", "\"", "\\\"").Replace(q.name())
 	for _, s := range []string{"queued", "running", "dead", "done", "canceled"} {
-		_, _ = fmt.Fprintf(w, "queueguard_jobs{state=%q} %d\n", s, counts[s])
+		_, _ = fmt.Fprintf(w, "queueguard_jobs{queue=\"%s\",state=%q} %d\n", label, s, counts[s])
 	}
 }
