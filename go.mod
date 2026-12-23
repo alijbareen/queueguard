@@ -1,4 +1,4 @@
-module github.com/alijbareen/queueguard
+module github.com/alijbareen/queueguard/v2
 
 go 1.25.0
 

@@ -72,7 +72,7 @@ func save(ctx context.Context, tx *sql.Tx, j *Job, event, detail, worker string,
 	if j.State == "running" {
 		lease = delay.Microseconds()
 	}
-	e := tx.QueryRowContext(ctx, `UPDATE queueguard_jobs SET state=$2,attempt=$3,revision=revision+1,
+	e := tx.QueryRowContext(ctx, `UPDATE queueguard_tasks SET state=$2,attempt=$3,revision=revision+1,
  due=COALESCE(clock_timestamp()+$4::bigint*interval '1 microsecond',due),
  lease=clock_timestamp()+$5::bigint*interval '1 microsecond'
  WHERE id=$1 RETURNING revision,due,lease`, j.ID, j.State, j.Attempt, next, lease).Scan(&j.Revision, &j.Due, &j.Lease)
@@ -97,7 +97,7 @@ func (q Queue) Action(ctx context.Context, id, revision int64, action string) er
 		return e
 	}
 	defer func() { _ = tx.Rollback() }()
-	j, e := read(tx.QueryRowContext(ctx, "SELECT "+fields+" FROM queueguard_jobs WHERE id=$1 FOR UPDATE", id))
+	j, e := read(tx.QueryRowContext(ctx, "SELECT "+fields+" FROM queueguard_tasks WHERE id=$1 AND queue=$2 FOR UPDATE", id, q.name()))
 	if e != nil {
 		return e
 	}
@@ -132,14 +132,14 @@ func (q Queue) claim(ctx context.Context, c Config) (Job, error) {
 		return Job{}, e
 	}
 	defer func() { _ = tx.Rollback() }()
-	j, e := read(tx.QueryRowContext(ctx, "SELECT "+fields+` FROM queueguard_jobs WHERE state='running' AND lease<=now() ORDER BY lease LIMIT 1 FOR UPDATE SKIP LOCKED`))
+	j, e := read(tx.QueryRowContext(ctx, "SELECT "+fields+` FROM queueguard_tasks WHERE queue=$1 AND state='running' AND lease<=now() ORDER BY lease LIMIT 1 FOR UPDATE SKIP LOCKED`, q.name()))
 	if e == nil {
 		return Job{}, c.fail(ctx, tx, j, "expired", "lease elapsed without acknowledgment")
 	}
 	if !errors.Is(e, sql.ErrNoRows) {
 		return Job{}, e
 	}
-	j, e = read(tx.QueryRowContext(ctx, "SELECT "+fields+` FROM queueguard_jobs WHERE state='queued' AND due<=now() ORDER BY priority DESC,due,id LIMIT 1 FOR UPDATE SKIP LOCKED`))
+	j, e = read(tx.QueryRowContext(ctx, "SELECT "+fields+` FROM queueguard_tasks WHERE queue=$1 AND state='queued' AND due<=now() ORDER BY priority DESC,due,id LIMIT 1 FOR UPDATE SKIP LOCKED`, q.name()))
 	if e != nil {
 		return Job{}, e
 	}
@@ -157,7 +157,7 @@ func (q Queue) finish(ctx context.Context, c Config, j Job, event, detail string
 	defer func() { _ = tx.Rollback() }()
 	// Check wall time only after any conflicting row lock has been released.
 	var locked int64
-	e = tx.QueryRowContext(ctx, "SELECT revision FROM queueguard_jobs WHERE id=$1 FOR UPDATE", j.ID).Scan(&locked)
+	e = tx.QueryRowContext(ctx, "SELECT revision FROM queueguard_tasks WHERE id=$1 AND queue=$2 FOR UPDATE", j.ID, q.name()).Scan(&locked)
 	if e != nil {
 		return e
 	}
@@ -165,7 +165,7 @@ func (q Queue) finish(ctx context.Context, c Config, j Job, event, detail string
 		return ErrConflict
 	}
 	var valid bool
-	e = tx.QueryRowContext(ctx, `SELECT state='running' AND lease>clock_timestamp() FROM queueguard_jobs WHERE id=$1`, j.ID).Scan(&valid)
+	e = tx.QueryRowContext(ctx, `SELECT state='running' AND lease>clock_timestamp() FROM queueguard_tasks WHERE id=$1`, j.ID).Scan(&valid)
 	if e != nil {
 		return e
 	}
