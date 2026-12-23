@@ -20,7 +20,7 @@ func main() {
 	if e != nil {
 		panic("database configuration failed")
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	queue := q.Queue{DB: db}
 	ctx, stop := context.WithTimeout(context.Background(), 15*time.Second)
 	defer stop()

@@ -23,7 +23,7 @@ func (q Queue) Migrate(ctx context.Context) error {
 	if e != nil {
 		return e
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if _, e = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(78634343);
  CREATE TABLE IF NOT EXISTS pjt_versions(version integer PRIMARY KEY)`); e != nil {
 		return e
@@ -116,7 +116,7 @@ func (q Queue) Stats(ctx context.Context) (map[string]int64, error) {
 	if e != nil {
 		return nil, e
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	m := map[string]int64{}
 	for rows.Next() {
 		var s string
@@ -135,7 +135,7 @@ func (q Queue) List(ctx context.Context, state string) ([]Job, error) {
 	if e != nil {
 		return nil, e
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	jobs := []Job{}
 	for rows.Next() {
 		j, e := read(rows)

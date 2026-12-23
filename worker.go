@@ -96,7 +96,7 @@ func (q Queue) Action(ctx context.Context, id, revision int64, action string) er
 	if e != nil {
 		return e
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	j, e := read(tx.QueryRowContext(ctx, "SELECT "+fields+" FROM pjt_jobs WHERE id=$1 FOR UPDATE", id))
 	if e != nil {
 		return e
@@ -131,7 +131,7 @@ func (q Queue) claim(ctx context.Context, c Config) (Job, error) {
 	if e != nil {
 		return Job{}, e
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	j, e := read(tx.QueryRowContext(ctx, "SELECT "+fields+` FROM pjt_jobs WHERE state='running' AND lease<=now() ORDER BY lease LIMIT 1 FOR UPDATE SKIP LOCKED`))
 	if e == nil {
 		return Job{}, c.fail(ctx, tx, j, "expired", "lease elapsed without acknowledgment")
@@ -154,7 +154,7 @@ func (q Queue) finish(ctx context.Context, c Config, j Job, event, detail string
 	if e != nil {
 		return e
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var valid bool
 	e = tx.QueryRowContext(ctx, `SELECT revision=$2 AND state='running' AND lease>clock_timestamp() FROM pjt_jobs WHERE id=$1 FOR UPDATE`, j.ID, j.Revision).Scan(&valid)
 	if e != nil {
@@ -239,12 +239,12 @@ func (q Queue) Run(ctx context.Context, c Config, h Handler) error {
 func (q Queue) Metrics(w http.ResponseWriter, r *http.Request) {
 	counts, e := q.Stats(r.Context())
 	if e != nil {
-		http.Error(w, "queue unavailable", 503)
+		http.Error(w, "queue unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
-	fmt.Fprintln(w, "# TYPE queueguard_jobs gauge")
+	_, _ = fmt.Fprintln(w, "# TYPE queueguard_jobs gauge")
 	for _, s := range []string{"queued", "running", "dead", "done", "canceled"} {
-		fmt.Fprintf(w, "queueguard_jobs{state=%q} %d\n", s, counts[s])
+		_, _ = fmt.Fprintf(w, "queueguard_jobs{state=%q} %d\n", s, counts[s])
 	}
 }

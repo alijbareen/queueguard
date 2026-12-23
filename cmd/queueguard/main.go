@@ -19,7 +19,7 @@ queueguard jobs list [STATE] | inspect ID | retry ID REVISION | cancel ID REVISI
 queueguard dead-letter list | replay ID REVISION
 Set DATABASE_URL. Mutations require the revision returned by inspect.`
 
-var invalid = errors.New("invalid arguments")
+var errInvalid = errors.New("invalid arguments")
 
 func execute(ctx context.Context, a []string, db q.Queue) (any, error) {
 	switch len(a) {
@@ -45,7 +45,7 @@ func execute(ctx context.Context, a []string, db q.Queue) (any, error) {
 		}
 		id, e := strconv.ParseInt(a[2], 10, 64)
 		if e != nil || id <= 0 {
-			return nil, invalid
+			return nil, errInvalid
 		}
 		if len(a) == 3 {
 			if a[0] == "jobs" && a[1] == "inspect" {
@@ -54,14 +54,14 @@ func execute(ctx context.Context, a []string, db q.Queue) (any, error) {
 		} else {
 			rev, e := strconv.ParseInt(a[3], 10, 64)
 			if e != nil || rev < 0 {
-				return nil, invalid
+				return nil, errInvalid
 			}
 			if (a[0] == "jobs" && (a[1] == "retry" || a[1] == "cancel")) || (a[0] == "dead-letter" && a[1] == "replay") {
 				return "applied", db.Action(ctx, id, rev, a[1])
 			}
 		}
 	}
-	return nil, invalid
+	return nil, errInvalid
 }
 
 func main() {
@@ -85,7 +85,7 @@ func main() {
 	}
 	if e != nil {
 		switch {
-		case errors.Is(e, invalid):
+		case errors.Is(e, errInvalid):
 			fmt.Fprintln(os.Stderr, usage)
 		case errors.Is(e, q.ErrConflict):
 			fmt.Fprintln(os.Stderr, q.ErrConflict)

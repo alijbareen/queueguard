@@ -29,7 +29,7 @@ func database(t testing.TB) Queue {
 	}
 	admin, e := sql.Open("postgres", d)
 	check(t, e)
-	t.Cleanup(func() { admin.Close() })
+	t.Cleanup(func() { check(t, admin.Close()) })
 	schema := fmt.Sprintf("test_%d", time.Now().UnixNano())
 	_, e = admin.Exec("CREATE SCHEMA " + schema)
 	check(t, e)
@@ -45,7 +45,7 @@ func database(t testing.TB) Queue {
 	}
 	db, e := sql.Open("postgres", d)
 	check(t, e)
-	t.Cleanup(func() { db.Close() })
+	t.Cleanup(func() { check(t, db.Close()) })
 	q := Queue{db}
 	check(t, q.Migrate(t.Context()))
 	check(t, q.Migrate(t.Context()))
