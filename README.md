@@ -30,14 +30,14 @@ On a fresh database, job 1 has four events. The first failure includes the sched
 
 ```sh
 ./queueguard dead-letter replay 1 4
-go run ./examples/demo
+go run ./examples/demo 1
 ./queueguard jobs inspect 1
 ./queueguard stats
 docker compose down -v
 unset PGPASSWORD DATABASE_URL
 ```
 
-The second demo also enqueues another job. The final command for Compose removes local database volumes. Use the ID and revision from your own inspection if they differ.
+Passing the replayed ID runs the worker without enqueueing a second job. Verify that the original job is now done. The final command for Compose removes local database volumes. Use the ID and revision from your own inspection if they differ.
 
 ## Install
 
