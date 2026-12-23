@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"time"
 
-	q "github.com/alijbareen/queueguard"
+	q "github.com/alijbareen/queueguard/v2"
 )
 
 func main() {

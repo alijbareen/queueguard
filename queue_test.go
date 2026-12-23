@@ -53,7 +53,7 @@ func isolatedDatabase(t testing.TB) (Queue, string) {
 	db, e := sql.Open("postgres", d)
 	check(t, e)
 	t.Cleanup(func() { check(t, db.Close()) })
-	q := Queue{db}
+	q := Queue{DB: db}
 	check(t, q.Migrate(t.Context()))
 	check(t, q.Migrate(t.Context()))
 	return q, d
@@ -90,7 +90,7 @@ func TestOrderingAndRollback(t *testing.T) {
 	ctx := t.Context()
 	tx, e := q.DB.Begin()
 	check(t, e)
-	_, e = EnqueueTx(ctx, tx, "rolled", nil, Options{Priority: 50})
+	_, e = q.EnqueueTx(ctx, tx, "rolled", nil, Options{Priority: 50})
 	check(t, e)
 	check(t, tx.Rollback())
 	_, e = q.Enqueue(ctx, "future", nil, Options{Priority: 30, At: time.Now().Add(time.Hour)})
@@ -99,7 +99,7 @@ func TestOrderingAndRollback(t *testing.T) {
 	check(t, e)
 	tx, e = q.DB.Begin()
 	check(t, e)
-	id, e := EnqueueTx(ctx, tx, "now", nil, Options{Priority: 5})
+	id, e := q.EnqueueTx(ctx, tx, "now", nil, Options{Priority: 5})
 	check(t, e)
 	check(t, tx.Commit())
 	c := Config{}
@@ -133,7 +133,7 @@ func TestCrashReplay(t *testing.T) {
 	old, e := q.claim(ctx, c)
 	check(t, e)
 	// Abandon the committed claim and advance its lease without sleeping.
-	_, e = q.DB.Exec("UPDATE queueguard_jobs SET lease=now()")
+	_, e = q.DB.Exec("UPDATE queueguard_tasks SET lease=now()")
 	check(t, e)
 	_, e = q.claim(ctx, c)
 	check(t, e)
@@ -183,7 +183,7 @@ func TestCrashReplay(t *testing.T) {
 	check(t, q.finish(ctx, c, j, "done", ""))
 	w := httptest.NewRecorder()
 	q.Metrics(w, httptest.NewRequest("GET", "/", nil))
-	if !strings.Contains(w.Body.String(), `{state="done"} 1`) {
+	if !strings.Contains(w.Body.String(), `{queue="default",state="done"} 1`) {
 		t.Fatal(w.Body)
 	}
 }
@@ -271,7 +271,7 @@ func TestSkipLocked(t *testing.T) {
 	tx, e := q.DB.BeginTx(ctx, nil)
 	check(t, e)
 	defer func() { _ = tx.Rollback() }()
-	_, e = tx.Exec("SELECT id FROM queueguard_jobs ORDER BY id LIMIT 1 FOR UPDATE")
+	_, e = tx.Exec("SELECT id FROM queueguard_tasks ORDER BY id LIMIT 1 FOR UPDATE")
 	check(t, e)
 	c := Config{}
 	check(t, c.defaults())
@@ -310,7 +310,7 @@ func TestProcessCrash(t *testing.T) {
 		t.Fatalf("missing committed claim: %v", jobs)
 	}
 	// Advance the expired deadline instead of waiting for the full lease.
-	_, e = q.DB.ExecContext(ctx, "UPDATE queueguard_jobs SET lease=now() WHERE id=$1", id)
+	_, e = q.DB.ExecContext(ctx, "UPDATE queueguard_tasks SET lease=now() WHERE id=$1", id)
 	check(t, e)
 	check(t, q.Run(ctx, Config{Worker: "replacement", Poll: time.Millisecond, Backoff: time.Millisecond}, func(_ context.Context, j Job) error {
 		if j.ID != id || j.Attempt != 2 {
