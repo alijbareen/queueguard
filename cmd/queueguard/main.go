@@ -6,7 +6,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 	"time"
@@ -14,14 +16,47 @@ import (
 	q "github.com/alijbareen/queueguard/v2"
 )
 
-const usage = `queueguard migrate | stats
-queueguard jobs list [STATE] | inspect ID | retry ID REVISION | cancel ID REVISION
-queueguard dead-letter list | replay ID REVISION
-Set DATABASE_URL. Mutations require the revision returned by inspect.`
+const usage = `QueueGuard v2 · PostgreSQL job operations
+
+Usage: queueguard [--queue NAME] [--before N] [--limit N] COMMAND
+
+  migrate                         upgrade the entire schema
+  stats                           count jobs in this queue
+  jobs list [STATE]               newest jobs first
+  jobs inspect ID                 snapshot and full history
+  jobs history ID                 newest transitions first
+  jobs retry ID REVISION          make a pending retry due now
+  jobs cancel ID REVISION         fence an active or queued job
+  dead-letter list                list exhausted jobs
+  dead-letter summary             group failures by kind and terminal event
+  dead-letter replay ID REVISION  reset the attempt budget
+
+Set DATABASE_URL. Queue defaults to default. Place flags before the command.
+List and history accept --limit 1..500 (default 100). Pass the last ID
+(list) or revision (history) to --before for the next page.`
 
 var errInvalid = errors.New("invalid arguments")
 
 func execute(ctx context.Context, a []string, db q.Queue) (any, error) {
+	flags := flag.NewFlagSet("queueguard", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	name := flags.String("queue", db.Name, "")
+	before := flags.Int64("before", 0, "")
+	limit := flags.Int("limit", 100, "")
+	if flags.Parse(a) != nil || *before < 0 || *limit < 1 || *limit > 500 {
+		return nil, errInvalid
+	}
+	a = flags.Args()
+	paged := false
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name != "queue" {
+			paged = true
+		}
+	})
+	if paged && (len(a) < 2 || (a[1] != "list" && a[1] != "history")) {
+		return nil, errInvalid
+	}
+	db.Name = *name
 	switch len(a) {
 	case 1:
 		switch a[0] {
@@ -31,23 +66,33 @@ func execute(ctx context.Context, a []string, db q.Queue) (any, error) {
 			return db.Stats(ctx)
 		}
 	case 2:
+		if a[0] == "dead-letter" && a[1] == "summary" {
+			return db.Failures(ctx)
+		}
 		if a[1] == "list" {
 			switch a[0] {
 			case "jobs":
-				return db.List(ctx, "")
+				return db.Page(ctx, "", *before, *limit)
 			case "dead-letter":
-				return db.List(ctx, "dead")
+				return db.Page(ctx, "dead", *before, *limit)
 			}
 		}
 	case 3, 4:
 		if a[0] == "jobs" && a[1] == "list" && len(a) == 3 {
-			return db.List(ctx, a[2])
+			switch a[2] {
+			case "queued", "running", "dead", "done", "canceled":
+				return db.Page(ctx, a[2], *before, *limit)
+			}
+			return nil, errInvalid
 		}
 		id, e := strconv.ParseInt(a[2], 10, 64)
 		if e != nil || id <= 0 {
 			return nil, errInvalid
 		}
 		if len(a) == 3 {
+			if a[0] == "jobs" && a[1] == "history" {
+				return db.History(ctx, id, *before, *limit)
+			}
 			if a[0] == "jobs" && a[1] == "inspect" {
 				return db.Inspect(ctx, id)
 			}
