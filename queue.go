@@ -25,15 +25,15 @@ func (q Queue) Migrate(ctx context.Context) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	if _, e = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(78634343);
- CREATE TABLE IF NOT EXISTS pjt_versions(version integer PRIMARY KEY)`); e != nil {
+ CREATE TABLE IF NOT EXISTS queueguard_versions(version integer PRIMARY KEY)`); e != nil {
 		return e
 	}
 	var applied bool
-	if e = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT FROM pjt_versions WHERE version=1)").Scan(&applied); e != nil {
+	if e = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT FROM queueguard_versions WHERE version=1)").Scan(&applied); e != nil {
 		return e
 	}
 	if !applied {
-		if _, e = tx.ExecContext(ctx, initial+"INSERT INTO pjt_versions VALUES(1)"); e != nil {
+		if _, e = tx.ExecContext(ctx, initial+"INSERT INTO queueguard_versions VALUES(1)"); e != nil {
 			return e
 		}
 	}
@@ -76,7 +76,7 @@ func insert(ctx context.Context, db interface {
 		return 0, e
 	}
 	var id int64
-	e = db.QueryRowContext(ctx, `INSERT INTO pjt_jobs(kind,payload,dedup,priority,due,maximum)
+	e = db.QueryRowContext(ctx, `INSERT INTO queueguard_jobs(kind,payload,dedup,priority,due,maximum)
  VALUES($1,$2,NULLIF($3,''),$4,COALESCE($5::timestamptz,now()),$6)
  ON CONFLICT(kind,dedup) DO UPDATE SET kind=excluded.kind RETURNING id`, kind, string(b), o.Key, o.Priority, at, o.MaxAttempts).Scan(&id)
 	return id, e
@@ -106,13 +106,13 @@ func (q Queue) Inspect(ctx context.Context, id int64) (json.RawMessage, error) {
 	var b []byte
 	e := q.DB.QueryRowContext(ctx, `SELECT (to_jsonb(j)-'payload'-'dedup') ||
  jsonb_build_object('history',COALESCE((SELECT jsonb_agg(to_jsonb(e) ORDER BY revision)
- FROM pjt_events e WHERE job=j.id),'[]')) FROM pjt_jobs j WHERE id=$1`, id).Scan(&b)
+ FROM queueguard_events e WHERE job=j.id),'[]')) FROM queueguard_jobs j WHERE id=$1`, id).Scan(&b)
 	return b, e
 }
 
 // Stats returns counts by state, omitting empty states.
 func (q Queue) Stats(ctx context.Context) (map[string]int64, error) {
-	rows, e := q.DB.QueryContext(ctx, "SELECT state,count(*) FROM pjt_jobs GROUP BY state")
+	rows, e := q.DB.QueryContext(ctx, "SELECT state,count(*) FROM queueguard_jobs GROUP BY state")
 	if e != nil {
 		return nil, e
 	}
@@ -131,7 +131,7 @@ func (q Queue) Stats(ctx context.Context) (map[string]int64, error) {
 
 // List returns at most 100 newest jobs with payloads omitted. Empty state matches all.
 func (q Queue) List(ctx context.Context, state string) ([]Job, error) {
-	rows, e := q.DB.QueryContext(ctx, `SELECT id,revision,kind,state,'null',attempt,maximum,priority,due,lease FROM pjt_jobs WHERE $1='' OR state=$1 ORDER BY id DESC LIMIT 100`, state)
+	rows, e := q.DB.QueryContext(ctx, `SELECT id,revision,kind,state,'null',attempt,maximum,priority,due,lease FROM queueguard_jobs WHERE $1='' OR state=$1 ORDER BY id DESC LIMIT 100`, state)
 	if e != nil {
 		return nil, e
 	}

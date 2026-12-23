@@ -1,4 +1,4 @@
-CREATE TABLE pjt_jobs (
+CREATE TABLE queueguard_jobs (
  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
  kind text NOT NULL,
  payload jsonb NOT NULL,
@@ -13,10 +13,10 @@ CREATE TABLE pjt_jobs (
  lease timestamptz,
  CHECK ((state='running')=(lease IS NOT NULL))
 );
-CREATE INDEX pjt_ready ON pjt_jobs(priority DESC,due,id) WHERE state='queued';
-CREATE INDEX pjt_expired ON pjt_jobs(lease) WHERE state='running';
-CREATE TABLE pjt_events (
- job bigint REFERENCES pjt_jobs ON DELETE CASCADE,
+CREATE INDEX queueguard_ready ON queueguard_jobs(priority DESC,due,id) WHERE state='queued';
+CREATE INDEX queueguard_expired ON queueguard_jobs(lease) WHERE state='running';
+CREATE TABLE queueguard_events (
+ job bigint REFERENCES queueguard_jobs ON DELETE CASCADE,
  revision bigint,
  at timestamptz NOT NULL DEFAULT clock_timestamp(),
  attempt integer NOT NULL,

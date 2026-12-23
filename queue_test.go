@@ -126,7 +126,7 @@ func TestCrashReplay(t *testing.T) {
 	old, e := q.claim(ctx, c)
 	check(t, e)
 	// Abandon the committed claim and advance its lease without sleeping.
-	_, e = q.DB.Exec("UPDATE pjt_jobs SET lease=now()")
+	_, e = q.DB.Exec("UPDATE queueguard_jobs SET lease=now()")
 	check(t, e)
 	_, e = q.claim(ctx, c)
 	check(t, e)
@@ -229,5 +229,48 @@ func BenchmarkEnqueue(b *testing.B) {
 	for b.Loop() {
 		_, e := q.Enqueue(b.Context(), "demo", "hello", Options{})
 		check(b, e)
+	}
+}
+
+func TestTimeoutAndPanic(t *testing.T) {
+	q := database(t)
+	ctx, stop := context.WithTimeout(t.Context(), 5*time.Second)
+	defer stop()
+	id, e := q.Enqueue(ctx, "slow", nil, Options{MaxAttempts: 2})
+	check(t, e)
+	check(t, q.Run(ctx, Config{Poll: time.Millisecond, Timeout: 10 * time.Millisecond, Backoff: time.Millisecond}, func(run context.Context, j Job) error {
+		if j.Attempt == 1 {
+			<-run.Done()
+			return run.Err()
+		}
+		stop()
+		panic("bad input")
+	}))
+	b, e := q.Inspect(t.Context(), id)
+	check(t, e)
+	if !strings.Contains(string(b), "timeout") || !strings.Contains(string(b), "panic_dead") {
+		t.Fatal(string(b))
+	}
+}
+
+func TestSkipLocked(t *testing.T) {
+	q := database(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	_, e := q.Enqueue(ctx, "first", nil, Options{})
+	check(t, e)
+	_, e = q.Enqueue(ctx, "second", nil, Options{})
+	check(t, e)
+	tx, e := q.DB.BeginTx(ctx, nil)
+	check(t, e)
+	defer func() { _ = tx.Rollback() }()
+	_, e = tx.Exec("SELECT id FROM queueguard_jobs ORDER BY id LIMIT 1 FOR UPDATE")
+	check(t, e)
+	c := Config{}
+	check(t, c.defaults())
+	j, e := q.claim(ctx, c)
+	check(t, e)
+	if j.Kind != "second" {
+		t.Fatal(j)
 	}
 }
