@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 80 80">
+<title>QueueGuard</title>
+<path fill="#12344b" d="M40 2 73 14v23Q73 62 40 78 7 62 7 37V14Z"/>
+<path fill="none" stroke="#63e6ca" stroke-linecap="round" stroke-width="6" d="M24 24h32M24 36h18M24 48h8"/>
+<path fill="none" stroke="white" stroke-linecap="round" stroke-linejoin="round" stroke-width="5" d="m40 49 6 6 13-15"/>
+</svg>
