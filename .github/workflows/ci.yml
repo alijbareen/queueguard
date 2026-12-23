@@ -23,7 +23,7 @@ jobs:
       - run: make test
       - run: go vet ./...
       - run: sh smoke.sh
-      - uses: golangci/golangci-lint-action@v10
+      - uses: golangci/golangci-lint-action@v10.0.0
         with:
           version: v2.16.0
       - run: |
