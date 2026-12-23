@@ -1,5 +1,5 @@
-// Package pgjobtrace runs leased PostgreSQL jobs and preserves a revisioned event log.
-package pgjobtrace
+// Package queueguard runs leased PostgreSQL jobs and preserves a revisioned event log.
+package queueguard
 
 import (
 	"context"

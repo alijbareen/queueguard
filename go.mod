@@ -1,4 +1,4 @@
-module github.com/alijbareen/pgjobtrace
+module github.com/alijbareen/queueguard
 
 go 1.26.12
 
