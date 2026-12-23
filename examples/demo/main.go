@@ -4,11 +4,14 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
-	q "github.com/alijbareen/queueguard"
 	"os"
+	"strconv"
 	"time"
+
+	q "github.com/alijbareen/queueguard"
 )
 
 func main() {
@@ -24,9 +27,20 @@ func main() {
 	queue := q.Queue{DB: db}
 	ctx, stop := context.WithTimeout(context.Background(), 15*time.Second)
 	defer stop()
-	id, e := queue.Enqueue(ctx, "demo", "hello", q.Options{MaxAttempts: 2})
-	if e != nil {
-		panic("enqueue failed; migrate first")
+	var id int64
+	switch len(os.Args) {
+	case 1:
+		id, e = queue.Enqueue(ctx, "demo", "hello", q.Options{MaxAttempts: 2})
+		if e != nil {
+			panic("enqueue failed; migrate first")
+		}
+	case 2:
+		id, e = strconv.ParseInt(os.Args[1], 10, 64)
+		if e != nil || id <= 0 {
+			panic("expected a positive replayed job ID")
+		}
+	default:
+		panic("usage: demo [replayed-job-id]")
 	}
 	fmt.Println("job", id)
 	e = queue.Run(ctx, q.Config{Worker: "demo"}, func(_ context.Context, j q.Job) error {
@@ -41,7 +55,16 @@ func main() {
 		}
 		return nil
 	})
-	if e != nil || ctx.Err() == context.DeadlineExceeded {
+	// Run drains the final acknowledgment before returning. Verify it committed.
+	verify, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	snapshot, inspectErr := queue.Inspect(verify, id)
+	var result struct{ State string }
+	want := "done"
+	if os.Getenv("DEMO_FAIL") == "1" {
+		want = "dead"
+	}
+	if e != nil || ctx.Err() == context.DeadlineExceeded || inspectErr != nil || json.Unmarshal(snapshot, &result) != nil || result.State != want {
 		panic("demo failed")
 	}
 }

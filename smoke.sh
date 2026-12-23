@@ -20,7 +20,11 @@ DEMO_FAIL=1 "$tmp/demo"
 "$q" jobs inspect 1 | grep failed_dead
 "$q" dead-letter replay 1 4
 if "$q" dead-letter replay 1 4; then exit 1; fi
-"$q" jobs cancel 1 5
-DEMO_FAIL=0 "$tmp/demo"
-"$q" jobs list done | grep '"ID": 2'
+DEMO_FAIL=0 "$tmp/demo" 1
+"$q" jobs inspect 1 | grep '"state": "done"'
+"$q" jobs inspect 1 | grep '"event": "replay"'
+DEMO_FAIL=1 "$tmp/demo"
+"$q" dead-letter replay 2 4
+"$q" jobs cancel 2 5
+"$q" jobs list done | grep '"ID": 1'
 "$q" stats | grep '"canceled": 1'

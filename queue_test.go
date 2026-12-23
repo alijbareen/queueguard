@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -22,6 +23,12 @@ func check(t testing.TB, e error) {
 }
 
 func database(t testing.TB) Queue {
+	t.Helper()
+	q, _ := isolatedDatabase(t)
+	return q
+}
+
+func isolatedDatabase(t testing.TB) (Queue, string) {
 	t.Helper()
 	d := os.Getenv("TEST_DATABASE_URL")
 	if d == "" {
@@ -49,7 +56,7 @@ func database(t testing.TB) Queue {
 	q := Queue{db}
 	check(t, q.Migrate(t.Context()))
 	check(t, q.Migrate(t.Context()))
-	return q
+	return q, d
 }
 
 func TestLimits(t *testing.T) {
@@ -272,5 +279,49 @@ func TestSkipLocked(t *testing.T) {
 	check(t, e)
 	if j.Kind != "second" {
 		t.Fatal(j)
+	}
+}
+
+func TestProcessCrash(t *testing.T) {
+	const exitDuringHandler = 73
+	if dsn := os.Getenv("QUEUEGUARD_CRASH_TEST_DSN"); dsn != "" {
+		db, e := sql.Open("postgres", dsn)
+		check(t, e)
+		check(t, (Queue{DB: db}).Run(t.Context(), Config{Worker: "crashing"}, func(context.Context, Job) error {
+			os.Exit(exitDuringHandler)
+			return nil
+		}))
+		t.Fatal("child returned without crashing")
+	}
+	q, dsn := isolatedDatabase(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	id, e := q.Enqueue(ctx, "demo", nil, Options{MaxAttempts: 2})
+	check(t, e)
+	child := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestProcessCrash$")
+	child.Env = append(os.Environ(), "QUEUEGUARD_CRASH_TEST_DSN="+dsn)
+	var exit *exec.ExitError
+	if err := child.Run(); !errors.As(err, &exit) || exit.ExitCode() != exitDuringHandler {
+		t.Fatalf("unexpected child exit: %v", err)
+	}
+	jobs, e := q.List(ctx, "running")
+	check(t, e)
+	if len(jobs) != 1 || jobs[0].ID != id || jobs[0].Attempt != 1 {
+		t.Fatalf("missing committed claim: %v", jobs)
+	}
+	// Advance the expired deadline instead of waiting for the full lease.
+	_, e = q.DB.ExecContext(ctx, "UPDATE queueguard_jobs SET lease=now() WHERE id=$1", id)
+	check(t, e)
+	check(t, q.Run(ctx, Config{Worker: "replacement", Poll: time.Millisecond, Backoff: time.Millisecond}, func(_ context.Context, j Job) error {
+		if j.ID != id || j.Attempt != 2 {
+			t.Errorf("unexpected redelivery: %v", j)
+		}
+		cancel()
+		return nil
+	}))
+	jobs, e = q.List(t.Context(), "done")
+	check(t, e)
+	if len(jobs) != 1 || jobs[0].Revision != 4 {
+		t.Fatalf("expected claim, expiry, reclaim and completion: %v", jobs)
 	}
 }
