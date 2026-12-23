@@ -15,6 +15,8 @@ import (
 
 // Config sets worker limits. Zero values select defaults documented in README.
 type Config struct {
+	// Lease bounds crash detection time. Workers renew every third of this duration.
+	Lease                              time.Duration
 	Concurrency                        int
 	Poll, Timeout, Backoff, MaxBackoff time.Duration
 	Worker                             string
@@ -22,6 +24,12 @@ type Config struct {
 }
 
 func (c *Config) defaults() error {
+	if c.Lease == 0 {
+		c.Lease = 15 * time.Second
+	}
+	if c.Lease < 300*time.Millisecond || c.Lease > time.Hour {
+		return errors.New("lease must be between 300ms and 1h")
+	}
 	if c.Concurrency == 0 {
 		c.Concurrency = 1
 	}
@@ -145,7 +153,7 @@ func (q Queue) claim(ctx context.Context, c Config) (Job, error) {
 	}
 	j.Attempt++
 	j.State = "running"
-	e = save(ctx, tx, &j, "claimed", "", c.Worker, c.Timeout+30*time.Second)
+	e = save(ctx, tx, &j, "claimed", "", c.Worker, c.Lease)
 	return j, e
 }
 
@@ -214,23 +222,18 @@ func (q Queue) Run(ctx context.Context, c Config, h Handler) error {
 			for ctx.Err() == nil {
 				j, e := q.claim(ctx, c)
 				if e == nil && j.ID != 0 {
-					base := context.WithoutCancel(ctx)
-					run, cancel := context.WithTimeout(base, c.Timeout)
-					event, detail := invoke(run, h, j)
-					cancel()
-					ack, stop := context.WithTimeout(base, 10*time.Second)
-					e = q.finish(ack, c, j, event, detail)
-					stop()
+					var event string
+					event, e = q.handle(context.WithoutCancel(ctx), c, j, h)
 					if e == nil {
-						c.Logger.Info("job settled", "id", j.ID, "attempt", j.Attempt, "event", event)
+						c.Logger.Info("job settled", "queue", q.name(), "worker", c.Worker, "id", j.ID, "attempt", j.Attempt, "event", event)
 						continue
 					}
 				}
 				if e == nil {
 					continue
 				}
-				if !errors.Is(e, sql.ErrNoRows) && ctx.Err() == nil {
-					c.Logger.Warn("queue operation failed", "id", j.ID, "error_type", fmt.Sprintf("%T", e), "conflict", errors.Is(e, ErrConflict))
+				if !errors.Is(e, sql.ErrNoRows) && (ctx.Err() == nil || j.ID != 0) {
+					c.Logger.Warn("queue operation failed", "queue", q.name(), "worker", c.Worker, "id", j.ID, "error_type", fmt.Sprintf("%T", e), "conflict", errors.Is(e, ErrConflict))
 				}
 				select {
 				case <-ctx.Done():
